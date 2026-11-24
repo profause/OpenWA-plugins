@@ -133,7 +133,7 @@ export default class AIResponder implements IPlugin {
     const pass = { continue: true };
     if (hook.source !== 'Engine' || !hook.sessionId) return pass;
     const m = (hook.data ?? {}) as Partial<IncomingMessage>;
-    if (m.fromMe || m.isForwarded || typeof m.body !== 'string' || !m.body.trim() || !m.chatId || !m.id) return pass;
+    if (m.fromMe || m.isForwarded || typeof m.body !== 'string' || !m.body.trim() || !m.chatId || !m.id || !m.from) return pass;
     // A contact card carries its vCard in the body, a poll its question, and from 0.23.5 a Baileys order
     // its note and a product card its title: text nobody typed at this bot, and a vCard would send a
     // contact's details to the provider. 'unknown' stays admitted, since business button and list
@@ -172,9 +172,9 @@ export default class AIResponder implements IPlugin {
     seen.add(m.id);
     if (seen.size > SEEN_PER_SESSION) seen.delete(seen.values().next().value as string);
 
-    const { chatId, id, body } = m;
+    const { chatId, id, body, from, } = m;
     this.inFlight++;
-    void this.answer(ctx, cfg, sessionId, chatId, id, body)
+    void this.answer(ctx, cfg, sessionId, chatId, id, body, from)
       .catch(e => ctx.logger.error(`ai-responder: reply to ${id} failed`, e))
       .finally(() => this.inFlight--);
     // Claimed before the outcome is known. A provider failure is logged and ends in silence rather than
@@ -231,8 +231,9 @@ export default class AIResponder implements IPlugin {
     chatId: string,
     messageId: string,
     body: string,
+    idempotencyKey: string,
   ): Promise<void> {
-    const text = await fetchChatCompletion(ctx.net.fetch.bind(ctx.net), cfg, truncate(body.trim(), cfg.maxInputChars));
+    const text = await fetchChatCompletion(ctx.net.fetch.bind(ctx.net), cfg, truncate(body.trim(),cfg.maxInputChars), idempotencyKey);
     const formatted = mdToWhatsApp(text.trim()).trim();
     if (!formatted) throw new Error('AI API returned an empty reply after formatting');
     await ctx.messages.reply(sessionId, chatId, messageId, formatted);

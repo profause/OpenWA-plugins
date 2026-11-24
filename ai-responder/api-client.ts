@@ -21,7 +21,8 @@ const ERROR_BODY_MAX = 200;
 export async function fetchChatCompletion(
   fetchFn: (url: string, init?: PluginNetRequestInit) => Promise<PluginNetResponse>,
   config: ChatCompletionConfig,
-  userMessage: string
+  userMessage: string,
+  idempotencyKey: string
 ): Promise<string> {
   const url = config.apiBaseUrl.replace(/\/+$/, '') + '/chat/completions';
   
@@ -41,7 +42,8 @@ export async function fetchChatCompletion(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${config.apiKey}`
+      'Authorization': `Bearer ${config.apiKey}`,
+      'x-opencode-session': `kupapay-user-${idempotencyKey}`
     },
     body: payload,
     timeoutMs: config.timeoutMs,
