@@ -1,5 +1,5 @@
 {
-  "id": "ai-responder",
+  "id": "ai-responded-v2",
   "name": "AI Responder",
   "version": "0.1.7",
   "type": "extension",
@@ -7,7 +7,7 @@
   "description": "Auto-replies to inbound WhatsApp messages with an OpenAI-compatible Chat Completions API. Single-turn, rate-limited per chat and per session, and last in the responder chain.",
   "author": "Abhinav Raj <92502850+probably-ABHINAV@users.noreply.github.com>",
   "license": "MIT",
-  "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/ai-responder",
+  "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/ai-responded-v2",
   "repository": "https://github.com/rmyndharis/OpenWA-plugins",
   "keywords": ["ai", "openai", "llm", "auto-reply", "chatbot", "whatsapp", "openwa"],
   "status": "beta",

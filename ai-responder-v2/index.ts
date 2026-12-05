@@ -110,7 +110,7 @@ export default class AIResponder implements IPlugin {
     this.ctx = ctx;
     const cfg = parseConfig(ctx.config); // fail fast: a bad base config aborts enable
     ctx.registerHook('message:received', (hook: HookContext) => this.onMessage(ctx, hook), HOOK_PRIORITY);
-    ctx.logger.log(`ai-responder v${PLUGIN_VERSION} enabled with model ${cfg.model}`);
+    ctx.logger.log(`ai-responded-v2 v${PLUGIN_VERSION} enabled with model ${cfg.model}`);
   }
 
   async onConfigChange(ctx: PluginContext): Promise<void> {
@@ -119,9 +119,9 @@ export default class AIResponder implements IPlugin {
 
   /** Reports on the BASE config: outside a hook the host resolves no per-session slice. */
   async healthCheck(): Promise<{ healthy: boolean; message?: string }> {
-    if (!this.ctx) return { healthy: false, message: 'ai-responder: not enabled' };
+    if (!this.ctx) return { healthy: false, message: 'ai-responded-v2: not enabled' };
     try {
-      return { healthy: true, message: `ai-responder v${PLUGIN_VERSION}: ${parseConfig(this.ctx.config).model}` };
+      return { healthy: true, message: `ai-responded-v2 v${PLUGIN_VERSION}: ${parseConfig(this.ctx.config).model}` };
     } catch (e) {
       return { healthy: false, message: e instanceof Error ? e.message : String(e) };
     }
