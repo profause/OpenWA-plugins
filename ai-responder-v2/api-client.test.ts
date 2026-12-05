@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { fetchChatCompletion } from './api-client.ts';
+import { completeChat, fetchChatCompletion } from './api-client.ts';
 import type { PluginNetResponse, PluginNetRequestInit } from '../types/openwa';
 
 test('fetchChatCompletion: builds correct request payload and returns text', async () => {
@@ -151,4 +151,84 @@ test('fetchChatCompletion: an error carries a short slice of the body with the k
   assert.match(err.message, /status 500: upstream said: bad key \*\*\*/);
   assert.ok(!err.message.includes(key));
   assert.ok(err.message.length < 300, `message is ${err.message.length} chars`);
+});
+
+test('completeChat sends tools and returns tool calls without text', async () => {
+  let captured: PluginNetRequestInit | undefined;
+  const mockFetch = async (_url: string, init?: PluginNetRequestInit): Promise<PluginNetResponse> => {
+    captured = init;
+    return {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      body: JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [
+                { id: 'call_1', type: 'function', function: { name: 'get_exchange_rate', arguments: '{"base":"GHS","quote":"XOF"}' } },
+              ],
+            },
+            finish_reason: 'tool_calls',
+          },
+        ],
+      }),
+    };
+  };
+
+  const result = await completeChat(
+    mockFetch,
+    { apiBaseUrl: 'https://api.openai.com/v1', apiKey: 'k', model: 'gpt-4o-mini' },
+    {
+      messages: [{ role: 'user', content: 'rate?' }],
+      tools: [
+        { type: 'function', function: { name: 'get_exchange_rate', description: 'x', parameters: { type: 'object' } } },
+      ],
+    },
+    'kupapay-user-chat',
+  );
+
+  const body = JSON.parse(captured?.body as string);
+  assert.equal(body.tool_choice, 'auto');
+  assert.equal(body.tools.length, 1);
+  assert.equal(captured?.headers?.['x-opencode-session'], 'kupapay-user-chat');
+  assert.equal(result.message.content, null);
+  assert.deepEqual(result.message.tool_calls, [
+    { id: 'call_1', type: 'function', function: { name: 'get_exchange_rate', arguments: '{"base":"GHS","quote":"XOF"}' } },
+  ]);
+  assert.equal(result.finishReason, 'tool_calls');
+});
+
+test('completeChat normalises object arguments and array content', async () => {
+  const mockFetch = async (): Promise<PluginNetResponse> => ({
+    ok: true,
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    body: JSON.stringify({
+      choices: [
+        {
+          message: {
+            content: [
+              { type: 'text', text: 'Hello ' },
+              { type: 'text', text: 'there' },
+            ],
+            tool_calls: [{ id: 'c', type: 'function', function: { name: 'create_quote', arguments: { amount: '10' } } }],
+          },
+        },
+      ],
+    }),
+  });
+
+  const result = await completeChat(
+    mockFetch,
+    { apiBaseUrl: 'https://x.test/v1', apiKey: 'k', model: 'm' },
+    { messages: [] },
+    's',
+  );
+
+  assert.equal(result.message.content, 'Hello there');
+  assert.equal(result.message.tool_calls?.[0].function.arguments, '{"amount":"10"}');
 });

@@ -32,8 +32,13 @@
 - **Last in line.** Runs at hook priority 97, after every other responder in this catalog, so a
   command, a menu, a keyword rule or the away message always answers first. It only sees what none of
   them claimed.
-- **Single-turn.** Each message is sent on its own, with the system prompt. There is no conversation
-  memory: the model never sees earlier messages or its own earlier replies.
+- **Multi-turn per chat.** The plugin replays the last `maxHistoryMessages` user/assistant turns for
+  the chat, so a menu choice is answered with the menu in context. History is in memory only and
+  clears on restart or after `historyTtlMinutes` idle. Set `maxHistoryMessages` to `0` for the old
+  single-turn behavior.
+- **Optional MCP tool calling.** Point `mcpUrl` at a Streamable HTTP MCP server and set `mcpApiKey`,
+  and the model can call `get_exchange_rate` and `create_quote`. The customer's WhatsApp id is
+  injected from trusted message metadata, never model-supplied. Leave `mcpUrl` empty to disable it.
 - **WhatsApp formatting.** The model's Markdown (bold, italic, strikethrough, links, headings) is
   converted before sending, and the answer goes out as a quoted reply.
 - **Bounded cost.** Hourly limits per chat and per session, input cut to `maxInputChars`, output capped
@@ -57,10 +62,12 @@ never sent to the provider:
   calls are already open.
 
 Every other message is claimed (`{ continue: false }`) at once, before the provider answers, and the
-provider call runs in the background. Its text, cut to `maxInputChars`, is sent with the system prompt;
-the reply is converted to WhatsApp formatting and sent as a quoted reply. If the provider fails or times
-out, the error is logged and the contact gets no reply: the message was claimed, so no other plugin
-answers it either. A redelivery of a message already claimed is claimed again and not sent twice.
+provider call runs in the background. Its text, cut to `maxInputChars`, is sent with the system prompt
+and the chat's recent turns. If `mcpUrl` and `mcpApiKey` are set, the model may call the declared MCP
+tools first, and their results are fed back before the final answer. The reply is converted to WhatsApp
+formatting and sent as a quoted reply. If the provider fails or times out, the error is logged and the
+contact gets no reply: the message was claimed, so no other plugin answers it either. A redelivery of a
+message already claimed is claimed again and not sent twice.
 
 Log lines:
 
@@ -116,6 +123,11 @@ and upload it in the dashboard **Plugins → Install** (or the **Catalog** tab).
 | `apiKey` | yes | none | Bearer key for the provider. Stored as a secret. |
 | `model` | yes | `gpt-4o-mini` | Model id sent with every request. |
 | `systemPrompt` | no | none | Instructions for tone and scope, sent with every message. Not confidential. |
+| `mcpUrl` | no | none | Full URL of a Streamable HTTP MCP server, e.g. `https://gateway.example.com/api/v1/mcp`. Its https origin is added to the outbound allowlist. Empty disables tool calling. |
+| `mcpApiKey` | no | none | Bearer token for `mcpUrl`. Stored as a secret. Tool calling needs both this and `mcpUrl`. |
+| `maxHistoryMessages` | no | `12` | Prior user/assistant messages replayed per chat, clamped to 0-50. `0` is single-turn. |
+| `historyTtlMinutes` | no | `360` | A chat's history is dropped after this many idle minutes, clamped to 1-10080. |
+| `maxToolRounds` | no | `4` | Tool-calling rounds allowed per reply, clamped to 1-8. A final tool-less call always follows. |
 | `respondInGroups` | no | `false` | Also answer in group chats. Every message in every group then goes to the provider. |
 | `maxRepliesPerChatPerHour` | no | `20` | Messages answered per chat per clock hour. |
 | `maxRepliesPerSessionPerHour` | no | `200` | Messages answered per WhatsApp session per clock hour, across all chats. |
@@ -132,7 +144,7 @@ calls are already open.
 
 Checked against the OpenWA v0.31.0 worker runtime with isolated services. This covers plugin lifecycle, hooks or ingress dispatch, capability calls and per-session configuration. Live WhatsApp sessions, provider authentication and dashboard rendering require separate deployment checks.
 
-Targets OpenWA **≥ 0.8.0**, which admits the configured `apiBaseUrl` host through
+Targets OpenWA **≥ 0.8.0**, which admits the configured `apiBaseUrl` and `mcpUrl` hosts through
 `net.allowConfigHosts`. Status is beta: it has not yet been smoke-tested on a live gateway.
 
 - Forwarded messages and shared locations are never answered: a forwarded text is not a question put to this
@@ -195,8 +207,10 @@ in that override too. Without it the plugin skips the message and logs that the 
 - **Contacts can steer the replies.** A message is model input, so a contact can talk the model into
   writing whatever they want (a false promise, a price, a link, offensive text), and it is sent from
   the account as a reply. The reply only ever goes to the chat the message came from, which with
-  `respondInGroups` on is the whole group, and the model gets no tools: a contact cannot make the
-  plugin message another chat, read other conversations or call anything but the provider. Nothing
+  `respondInGroups` on is the whole group. With tool calling enabled, the model can call only the two
+  declared MCP tools (`get_exchange_rate`, `create_quote`); it cannot message another chat, read other
+  conversations or call anything else. `create_quote` creates a quote only, never a transfer, and the
+  customer's identifier is injected from trusted metadata rather than accepted from the model. Nothing
   reviews a reply before it is sent, so do not enable the plugin where a wrong answer in the account's
   name is unacceptable.
 - **Loop and cost bounds.** The plugin never answers its own messages, a channel or a broadcast. A loop

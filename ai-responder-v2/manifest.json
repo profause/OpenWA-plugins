@@ -1,30 +1,51 @@
 {
   "id": "ai-responded-v2",
   "name": "AI Responder",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "type": "extension",
   "main": "dist/index.js",
-  "description": "Auto-replies to inbound WhatsApp messages with an OpenAI-compatible Chat Completions API. Single-turn, rate-limited per chat and per session, and last in the responder chain.",
+  "description": "Auto-replies to inbound WhatsApp messages with an OpenAI-compatible Chat Completions API. Multi-turn per chat, optional MCP tool calling, rate-limited per chat and per session, and last in the responder chain.",
   "author": "Abhinav Raj <92502850+probably-ABHINAV@users.noreply.github.com>",
   "license": "MIT",
   "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/ai-responded-v2",
   "repository": "https://github.com/rmyndharis/OpenWA-plugins",
-  "keywords": ["ai", "openai", "llm", "auto-reply", "chatbot", "whatsapp", "openwa"],
+  "keywords": [
+    "ai",
+    "openai",
+    "llm",
+    "auto-reply",
+    "chatbot",
+    "whatsapp",
+    "openwa"
+  ],
   "status": "beta",
   "minOpenWAVersion": "0.8.0",
   "testedOpenWAVersion": "0.31.0",
-  "provides": ["ai-auto-reply"],
+  "provides": [
+    "ai-auto-reply"
+  ],
   "permissions": [
     "net:fetch",
     "messages:send"
   ],
   "net": {
-    "allow": ["localhost", "127.0.0.1", "[::1]"],
-    "allowConfigHosts": ["apiBaseUrl"]
+    "allow": [
+      "localhost",
+      "127.0.0.1",
+      "[::1]"
+    ],
+    "allowConfigHosts": [
+      "apiBaseUrl",
+      "mcpUrl"
+    ]
   },
   "sessionScoped": true,
-  "sessions": ["*"],
-  "hooks": ["message:received"],
+  "sessions": [
+    "*"
+  ],
+  "hooks": [
+    "message:received"
+  ],
   "configSchema": {
     "type": "object",
     "properties": {
@@ -53,6 +74,42 @@
         "type": "textarea",
         "title": "System prompt",
         "description": "Optional instructions for tone and scope. Not secret: any contact can try to make the model reveal or ignore it, so never put confidential data here."
+      },
+      "mcpUrl": {
+        "type": "string",
+        "default": "",
+        "title": "MCP endpoint",
+        "description": "Optional. Full URL of a Streamable HTTP MCP server, e.g. https://gateway.example.com/api/v1/mcp. Leave empty to disable tool calling. The https origin is added to the outbound allowlist automatically."
+      },
+      "mcpApiKey": {
+        "type": "string",
+        "secret": true,
+        "title": "MCP API key",
+        "description": "Optional. Bearer token for the MCP endpoint. Tool calling is enabled only when both this and the MCP endpoint are set."
+      },
+      "maxHistoryMessages": {
+        "type": "number",
+        "default": 12,
+        "min": 0,
+        "max": 50,
+        "title": "History messages per chat",
+        "description": "Prior user and assistant messages replayed to the model for each chat. 0 restores single-turn behavior. Kept in memory, so a restart clears it."
+      },
+      "historyTtlMinutes": {
+        "type": "number",
+        "default": 360,
+        "min": 1,
+        "max": 10080,
+        "title": "History idle timeout (minutes)",
+        "description": "A chat's history is dropped after this many idle minutes."
+      },
+      "maxToolRounds": {
+        "type": "number",
+        "default": 4,
+        "min": 1,
+        "max": 8,
+        "title": "Max tool-call rounds",
+        "description": "How many tool-calling rounds a single reply may use before the model must answer in text."
       },
       "respondInGroups": {
         "type": "boolean",
@@ -101,50 +158,155 @@
   "i18n": {
     "en": {
       "name": "AI Responder",
-      "description": "Auto-replies to inbound WhatsApp messages with an OpenAI-compatible Chat Completions API. Single-turn, rate-limited per chat and per session, and last in the responder chain.",
+      "description": "Auto-replies to inbound WhatsApp messages with an OpenAI-compatible Chat Completions API. Multi-turn per chat, optional MCP tool calling, rate-limited per chat and per session, and last in the responder chain.",
       "config": {
-        "apiBaseUrl": { "title": "API base URL" },
-        "apiKey": { "title": "API key" },
-        "model": { "title": "Model" },
-        "systemPrompt": { "title": "System prompt" },
-        "respondInGroups": { "title": "Also respond in group chats" },
-        "maxRepliesPerChatPerHour": { "title": "Max replies per chat per hour" },
-        "maxRepliesPerSessionPerHour": { "title": "Max replies per session per hour" },
-        "maxInputChars": { "title": "Max input characters" },
-        "maxOutputTokens": { "title": "Max output tokens" },
-        "timeoutMs": { "title": "Request timeout (ms)" }
+        "apiBaseUrl": {
+          "title": "API base URL"
+        },
+        "apiKey": {
+          "title": "API key"
+        },
+        "model": {
+          "title": "Model"
+        },
+        "systemPrompt": {
+          "title": "System prompt"
+        },
+        "mcpUrl": {
+          "title": "MCP endpoint"
+        },
+        "mcpApiKey": {
+          "title": "MCP API key"
+        },
+        "maxHistoryMessages": {
+          "title": "History messages per chat"
+        },
+        "historyTtlMinutes": {
+          "title": "History idle timeout (minutes)"
+        },
+        "maxToolRounds": {
+          "title": "Max tool-call rounds"
+        },
+        "respondInGroups": {
+          "title": "Also respond in group chats"
+        },
+        "maxRepliesPerChatPerHour": {
+          "title": "Max replies per chat per hour"
+        },
+        "maxRepliesPerSessionPerHour": {
+          "title": "Max replies per session per hour"
+        },
+        "maxInputChars": {
+          "title": "Max input characters"
+        },
+        "maxOutputTokens": {
+          "title": "Max output tokens"
+        },
+        "timeoutMs": {
+          "title": "Request timeout (ms)"
+        }
       }
     },
     "es": {
       "name": "Respuestas con IA",
       "description": "Responde automáticamente a los mensajes entrantes de WhatsApp mediante una API de Chat Completions compatible con OpenAI. Una respuesta por mensaje, sin historial, con límites por chat y por sesión, y último en la cadena de respuestas.",
       "config": {
-        "apiBaseUrl": { "title": "URL base de la API" },
-        "apiKey": { "title": "Clave de API" },
-        "model": { "title": "Modelo" },
-        "systemPrompt": { "title": "Instrucciones del sistema" },
-        "respondInGroups": { "title": "Responder también en grupos" },
-        "maxRepliesPerChatPerHour": { "title": "Máximo de respuestas por chat y hora" },
-        "maxRepliesPerSessionPerHour": { "title": "Máximo de respuestas por sesión y hora" },
-        "maxInputChars": { "title": "Máximo de caracteres de entrada" },
-        "maxOutputTokens": { "title": "Máximo de tokens de salida" },
-        "timeoutMs": { "title": "Tiempo de espera de la solicitud (ms)" }
+        "apiBaseUrl": {
+          "title": "URL base de la API"
+        },
+        "apiKey": {
+          "title": "Clave de API"
+        },
+        "model": {
+          "title": "Modelo"
+        },
+        "systemPrompt": {
+          "title": "Instrucciones del sistema"
+        },
+        "mcpUrl": {
+          "title": "Endpoint MCP"
+        },
+        "mcpApiKey": {
+          "title": "Clave de API MCP"
+        },
+        "maxHistoryMessages": {
+          "title": "Mensajes de historial por chat"
+        },
+        "historyTtlMinutes": {
+          "title": "Tiempo de inactividad del historial (minutos)"
+        },
+        "maxToolRounds": {
+          "title": "Máximo de rondas de herramientas"
+        },
+        "respondInGroups": {
+          "title": "Responder también en grupos"
+        },
+        "maxRepliesPerChatPerHour": {
+          "title": "Máximo de respuestas por chat y hora"
+        },
+        "maxRepliesPerSessionPerHour": {
+          "title": "Máximo de respuestas por sesión y hora"
+        },
+        "maxInputChars": {
+          "title": "Máximo de caracteres de entrada"
+        },
+        "maxOutputTokens": {
+          "title": "Máximo de tokens de salida"
+        },
+        "timeoutMs": {
+          "title": "Tiempo de espera de la solicitud (ms)"
+        }
       }
     },
     "zh-CN": {
       "name": "AI 自动回复",
       "description": "通过兼容 OpenAI 的 Chat Completions API 自动回复入站的 WhatsApp 消息。单轮回复，按聊天和会话限速，并在回复链中最后执行。",
       "config": {
-        "apiBaseUrl": { "title": "API 基础 URL" },
-        "apiKey": { "title": "API 密钥" },
-        "model": { "title": "模型" },
-        "systemPrompt": { "title": "系统提示词" },
-        "respondInGroups": { "title": "也在群组中回复" },
-        "maxRepliesPerChatPerHour": { "title": "每个聊天每小时最多回复数" },
-        "maxRepliesPerSessionPerHour": { "title": "每个会话每小时最多回复数" },
-        "maxInputChars": { "title": "最大输入字符数" },
-        "maxOutputTokens": { "title": "最大输出 Token 数" },
-        "timeoutMs": { "title": "请求超时（毫秒）" }
+        "apiBaseUrl": {
+          "title": "API 基础 URL"
+        },
+        "apiKey": {
+          "title": "API 密钥"
+        },
+        "model": {
+          "title": "模型"
+        },
+        "systemPrompt": {
+          "title": "系统提示词"
+        },
+        "mcpUrl": {
+          "title": "MCP 端点"
+        },
+        "mcpApiKey": {
+          "title": "MCP API 密钥"
+        },
+        "maxHistoryMessages": {
+          "title": "每个聊天的历史消息数"
+        },
+        "historyTtlMinutes": {
+          "title": "历史空闲超时（分钟）"
+        },
+        "maxToolRounds": {
+          "title": "最大工具调用轮数"
+        },
+        "respondInGroups": {
+          "title": "也在群组中回复"
+        },
+        "maxRepliesPerChatPerHour": {
+          "title": "每个聊天每小时最多回复数"
+        },
+        "maxRepliesPerSessionPerHour": {
+          "title": "每个会话每小时最多回复数"
+        },
+        "maxInputChars": {
+          "title": "最大输入字符数"
+        },
+        "maxOutputTokens": {
+          "title": "最大输出 Token 数"
+        },
+        "timeoutMs": {
+          "title": "请求超时（毫秒）"
+        }
       }
     },
     "de": {
@@ -162,6 +324,21 @@
         },
         "systemPrompt": {
           "title": "Systemanweisung"
+        },
+        "mcpUrl": {
+          "title": "MCP-Endpunkt"
+        },
+        "mcpApiKey": {
+          "title": "MCP-API-Schlüssel"
+        },
+        "maxHistoryMessages": {
+          "title": "Verlaufsnachrichten pro Chat"
+        },
+        "historyTtlMinutes": {
+          "title": "Leerlauf-Timeout des Verlaufs (Minuten)"
+        },
+        "maxToolRounds": {
+          "title": "Max. Tool-Aufrufrunden"
         },
         "respondInGroups": {
           "title": "Auch in Gruppenchats antworten"
@@ -199,6 +376,21 @@
         "systemPrompt": {
           "title": "Sistem istemi"
         },
+        "mcpUrl": {
+          "title": "MCP uç noktası"
+        },
+        "mcpApiKey": {
+          "title": "MCP API anahtarı"
+        },
+        "maxHistoryMessages": {
+          "title": "Sohbet başına geçmiş mesajları"
+        },
+        "historyTtlMinutes": {
+          "title": "Geçmiş boşta kalma süresi (dakika)"
+        },
+        "maxToolRounds": {
+          "title": "Maksimum araç çağrısı turu"
+        },
         "respondInGroups": {
           "title": "Grup sohbetlerinde de yanıtla"
         },
@@ -234,6 +426,21 @@
         },
         "systemPrompt": {
           "title": "Instrução do sistema"
+        },
+        "mcpUrl": {
+          "title": "Endpoint MCP"
+        },
+        "mcpApiKey": {
+          "title": "Chave de API MCP"
+        },
+        "maxHistoryMessages": {
+          "title": "Mensagens de histórico por chat"
+        },
+        "historyTtlMinutes": {
+          "title": "Tempo limite de inatividade do histórico (minutos)"
+        },
+        "maxToolRounds": {
+          "title": "Máximo de rodadas de ferramentas"
         },
         "respondInGroups": {
           "title": "Responder também em grupos"
@@ -271,6 +478,21 @@
         "systemPrompt": {
           "title": "시스템 프롬프트"
         },
+        "mcpUrl": {
+          "title": "MCP 엔드포인트"
+        },
+        "mcpApiKey": {
+          "title": "MCP API 키"
+        },
+        "maxHistoryMessages": {
+          "title": "채팅당 기록 메시지"
+        },
+        "historyTtlMinutes": {
+          "title": "기록 유휴 시간(분)"
+        },
+        "maxToolRounds": {
+          "title": "최대 도구 호출 라운드"
+        },
         "respondInGroups": {
           "title": "그룹 채팅에도 응답"
         },
@@ -306,6 +528,21 @@
         },
         "systemPrompt": {
           "title": "Instruksi sistem"
+        },
+        "mcpUrl": {
+          "title": "Endpoint MCP"
+        },
+        "mcpApiKey": {
+          "title": "Kunci API MCP"
+        },
+        "maxHistoryMessages": {
+          "title": "Pesan riwayat per chat"
+        },
+        "historyTtlMinutes": {
+          "title": "Batas waktu diam riwayat (menit)"
+        },
+        "maxToolRounds": {
+          "title": "Maksimum putaran panggilan alat"
         },
         "respondInGroups": {
           "title": "Balas juga di chat grup"
@@ -343,6 +580,21 @@
         "systemPrompt": {
           "title": "הנחיית מערכת"
         },
+        "mcpUrl": {
+          "title": "נקודת קצה MCP"
+        },
+        "mcpApiKey": {
+          "title": "מפתח API של MCP"
+        },
+        "maxHistoryMessages": {
+          "title": "הודעות היסטוריה לצ׳אט"
+        },
+        "historyTtlMinutes": {
+          "title": "זמן חוסר פעילות של ההיסטוריה (דקות)"
+        },
+        "maxToolRounds": {
+          "title": "מקסימום סבבי קריאות כלים"
+        },
         "respondInGroups": {
           "title": "מענה גם בקבוצות"
         },
@@ -378,6 +630,21 @@
         },
         "systemPrompt": {
           "title": "系統提示"
+        },
+        "mcpUrl": {
+          "title": "MCP 端點"
+        },
+        "mcpApiKey": {
+          "title": "MCP API 密鑰"
+        },
+        "maxHistoryMessages": {
+          "title": "每個聊天的歷史訊息數"
+        },
+        "historyTtlMinutes": {
+          "title": "歷史閒置逾時（分鐘）"
+        },
+        "maxToolRounds": {
+          "title": "最大工具呼叫輪數"
         },
         "respondInGroups": {
           "title": "同時回覆群組對話"
@@ -415,6 +682,21 @@
         "systemPrompt": {
           "title": "تعليمات النظام"
         },
+        "mcpUrl": {
+          "title": "نقطة نهاية MCP"
+        },
+        "mcpApiKey": {
+          "title": "مفتاح واجهة MCP"
+        },
+        "maxHistoryMessages": {
+          "title": "رسائل السجل لكل محادثة"
+        },
+        "historyTtlMinutes": {
+          "title": "مهلة خمول السجل (دقائق)"
+        },
+        "maxToolRounds": {
+          "title": "الحد الأقصى لجولات استدعاء الأدوات"
+        },
         "respondInGroups": {
           "title": "الرد في محادثات المجموعات أيضاً"
         },
@@ -450,6 +732,21 @@
         },
         "systemPrompt": {
           "title": "సిస్టమ్ సూచన"
+        },
+        "mcpUrl": {
+          "title": "MCP ఎండ్‌పాయింట్"
+        },
+        "mcpApiKey": {
+          "title": "MCP API కీ"
+        },
+        "maxHistoryMessages": {
+          "title": "చాట్‌కు చరిత్ర సందేశాలు"
+        },
+        "historyTtlMinutes": {
+          "title": "చరిత్ర నిష్క్రియ సమయం (నిమిషాలు)"
+        },
+        "maxToolRounds": {
+          "title": "గరిష్ట టూల్ కాల్ రౌండ్‌లు"
         },
         "respondInGroups": {
           "title": "గ్రూప్ చాట్‌లలో కూడా బదులివ్వండి"
@@ -487,6 +784,21 @@
         "systemPrompt": {
           "title": "Instruction système"
         },
+        "mcpUrl": {
+          "title": "Point de terminaison MCP"
+        },
+        "mcpApiKey": {
+          "title": "Clé API MCP"
+        },
+        "maxHistoryMessages": {
+          "title": "Messages d'historique par chat"
+        },
+        "historyTtlMinutes": {
+          "title": "Délai d'inactivité de l'historique (minutes)"
+        },
+        "maxToolRounds": {
+          "title": "Nombre maximal de tours d'outils"
+        },
         "respondInGroups": {
           "title": "Répondre aussi dans les groupes"
         },
@@ -523,6 +835,21 @@
         "systemPrompt": {
           "title": "Istruzione di sistema"
         },
+        "mcpUrl": {
+          "title": "Endpoint MCP"
+        },
+        "mcpApiKey": {
+          "title": "Chiave API MCP"
+        },
+        "maxHistoryMessages": {
+          "title": "Messaggi cronologia per chat"
+        },
+        "historyTtlMinutes": {
+          "title": "Timeout inattività cronologia (minuti)"
+        },
+        "maxToolRounds": {
+          "title": "Numero massimo di round di strumenti"
+        },
         "respondInGroups": {
           "title": "Rispondi anche nelle chat di gruppo"
         },
@@ -558,6 +885,21 @@
         },
         "systemPrompt": {
           "title": "सिस्टम निर्देश"
+        },
+        "mcpUrl": {
+          "title": "MCP एंडपॉइंट"
+        },
+        "mcpApiKey": {
+          "title": "MCP API कुंजी"
+        },
+        "maxHistoryMessages": {
+          "title": "प्रति चैट इतिहास संदेश"
+        },
+        "historyTtlMinutes": {
+          "title": "इतिहास निष्क्रिय समय (मिनट)"
+        },
+        "maxToolRounds": {
+          "title": "अधिकतम टूल कॉल राउंड"
         },
         "respondInGroups": {
           "title": "समूह चैट में भी उत्तर दें"

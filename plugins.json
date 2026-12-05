@@ -327,12 +327,12 @@
     }
   },
   {
-    "id": "ai-responder",
+    "id": "ai-responder-v2",
     "name": "AI Responder",
-    "version": "0.1.7",
+    "version": "0.2.0",
     "type": "extension",
     "status": "beta",
-    "description": "Auto-replies to inbound WhatsApp messages with an OpenAI-compatible Chat Completions API. Single-turn, rate-limited per chat and per session, and last in the responder chain.",
+    "description": "Auto-replies to inbound WhatsApp messages with an OpenAI-compatible Chat Completions API. Multi-turn per chat, optional MCP tool calling, rate-limited per chat and per session, and last in the responder chain.",
     "author": "Abhinav Raj <92502850+probably-ABHINAV@users.noreply.github.com>",
     "license": "MIT",
     "keywords": [
@@ -346,11 +346,11 @@
     ],
     "minOpenWAVersion": "0.8.0",
     "testedOpenWAVersion": "0.31.0",
-    "releasedAt": "2026-11-21",
-    "repoPath": "ai-responder",
+    "releasedAt": "2026-12-05",
+    "repoPath": "ai-responder-v2",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
-    "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/ai-responder",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/ai-responder-v0.1.7/ai-responder.zip#sha256=b2e565b07200910e945013ca4d67c9b0ed31b895c1b80113c16bd94fffbf1121",
+    "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/ai-responder-v2",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/ai-responder-v2-v0.2.0/ai-responder-v2.zip#sha256=70f9c8277919b2e62e1e07c809906652f5f75f36fa5a596c45c746d1ec22f48f",
     "permissions": [
       "net:fetch",
       "messages:send"
@@ -362,7 +362,8 @@
         "[::1]"
       ],
       "allowConfigHosts": [
-        "apiBaseUrl"
+        "apiBaseUrl",
+        "mcpUrl"
       ]
     },
     "ingress": null,

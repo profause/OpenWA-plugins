@@ -364,3 +364,239 @@ test('strips multiple trailing slashes from apiBaseUrl and rejects replies that 
   assert.equal(errors.length, 1);
   assert.match(errors[0], /empty reply after formatting/);
 });
+
+const toolCallBody = (id: string, name: string, args: Record<string, unknown>): PluginNetResponse => ({
+  ok: true,
+  status: 200,
+  statusText: 'OK',
+  headers: {},
+  body: JSON.stringify({
+    choices: [
+      {
+        message: {
+          content: null,
+          tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
+        },
+        finish_reason: 'tool_calls',
+      },
+    ],
+  }),
+});
+
+const mcpBody = (structured: Record<string, unknown>): PluginNetResponse => ({
+  ok: true,
+  status: 200,
+  statusText: 'OK',
+  headers: {},
+  body: JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    result: {
+      structuredContent: structured,
+      content: [{ type: 'text', text: JSON.stringify(structured) }],
+    },
+  }),
+});
+
+test('replays prior turns within a chat and keeps chats separate', async () => {
+  const h = await enable();
+  h.state.respond = async () => okBody('Hello!');
+  await h.fire(msg({ body: 'first' }));
+  await h.fire(msg({ body: 'second' }));
+  await h.fire(msg({ body: 'other chat', chatId: '628222@c.us' }));
+
+  const bodies = h.fetches.map(f => JSON.parse(f.init?.body as string));
+  assert.deepEqual(bodies[0].messages, [{ role: 'user', content: 'first' }]);
+  assert.deepEqual(bodies[1].messages, [
+    { role: 'user', content: 'first' },
+    { role: 'assistant', content: 'Hello!' },
+    { role: 'user', content: 'second' },
+  ]);
+  assert.deepEqual(bodies[2].messages, [{ role: 'user', content: 'other chat' }]);
+});
+
+test('history is capped to the configured window', async () => {
+  const h = await enable({ ...BASE, maxHistoryMessages: 2 });
+  h.state.respond = async () => okBody('ok');
+  await h.fire(msg({ body: 'one' }));
+  await h.fire(msg({ body: 'two' }));
+  await h.fire(msg({ body: 'three' }));
+
+  const bodies = h.fetches.map(f => JSON.parse(f.init?.body as string));
+  assert.deepEqual(bodies[2].messages, [
+    { role: 'user', content: 'two' },
+    { role: 'assistant', content: 'ok' },
+    { role: 'user', content: 'three' },
+  ]);
+});
+
+test('maxHistoryMessages 0 keeps every turn single-shot', async () => {
+  const h = await enable({ ...BASE, maxHistoryMessages: 0 });
+  h.state.respond = async () => okBody('ok');
+  await h.fire(msg({ body: 'one' }));
+  await h.fire(msg({ body: 'two' }));
+
+  const bodies = h.fetches.map(f => JSON.parse(f.init?.body as string));
+  assert.deepEqual(bodies[1].messages, [{ role: 'user', content: 'two' }]);
+});
+
+test('no tools are sent unless the MCP endpoint and key are configured', async () => {
+  const h = await enable();
+  await h.fire(msg());
+  const body = JSON.parse(h.fetches[0].init?.body as string);
+  assert.equal(body.tools, undefined);
+  assert.equal(body.tool_choice, undefined);
+});
+
+test('executes a model tool call against the MCP endpoint and returns the result', async () => {
+  const h = await enable({ ...BASE, mcpUrl: 'https://mcp.example.com/api/v1/mcp', mcpApiKey: 'mcp-secret' });
+  let modelCalls = 0;
+  h.state.respond = async url => {
+    if (url.endsWith('/chat/completions')) {
+      modelCalls++;
+      return modelCalls === 1
+        ? toolCallBody('call_1', 'get_exchange_rate', { base: 'GHS', quote: 'XOF' })
+        : okBody('The mid rate is 52.35.');
+    }
+    return mcpBody({ base: 'GHS', quote: 'XOF', buy_rate: '52.10', mid_rate: '52.35', sell_rate: '52.60', cross_rate: '0.0191' });
+  };
+
+  assert.deepEqual(await h.fire(msg({ body: 'What is the GHS to XOF rate?' })), CLAIMED);
+  assert.equal(h.replies.length, 1);
+  assert.equal(h.replies[0].text, 'The mid rate is 52.35.');
+
+  const modelFetches = h.fetches.filter(f => f.url.endsWith('/chat/completions'));
+  const first = JSON.parse(modelFetches[0].init?.body as string);
+  assert.equal(first.tool_choice, 'auto');
+  assert.equal(first.tools.length, 2);
+  assert.equal(first.tools[0].function.name, 'get_exchange_rate');
+  const quoteTool = first.tools.find((tool: { function: { name: string } }) => tool.function.name === 'create_quote');
+  assert.ok(quoteTool);
+  assert.ok(!Object.prototype.hasOwnProperty.call(quoteTool.function.parameters.properties, 'identifier'));
+
+  const mcpFetch = h.fetches.find(f => f.url.includes('/mcp'));
+  assert.ok(mcpFetch);
+  const rpc = JSON.parse(mcpFetch!.init?.body as string);
+  assert.equal(rpc.method, 'tools/call');
+  assert.equal(rpc.params.name, 'get_exchange_rate');
+  assert.deepEqual(rpc.params.arguments, { base: 'GHS', quote: 'XOF' });
+  assert.equal(mcpFetch!.init?.headers?.['Accept'], 'application/json, text/event-stream');
+  assert.equal(mcpFetch!.init?.headers?.['Authorization'], 'Bearer mcp-secret');
+
+  const second = JSON.parse(modelFetches[1].init?.body as string);
+  const toolMessage = second.messages.find((m: { role: string }) => m.role === 'tool');
+  assert.equal(toolMessage.tool_call_id, 'call_1');
+  assert.match(toolMessage.content, /52\.35/);
+});
+
+test('create_quote injects the trusted sender id and never exposes it to the model', async () => {
+  const h = await enable({ ...BASE, mcpUrl: 'https://mcp.example.com/api/v1/mcp', mcpApiKey: 'mcp-secret' });
+  let modelCalls = 0;
+  h.state.respond = async url => {
+    if (url.endsWith('/chat/completions')) {
+      modelCalls++;
+      return modelCalls === 1
+        ? toolCallBody('call_q', 'create_quote', { amount: '3000', source_currency: 'GHS', destination_currency: 'XOF' })
+        : okBody('Quote created.');
+    }
+    return mcpBody({ id: 'q1', amount: '3000' });
+  };
+
+  await h.fire(msg({ body: 'Quote 3000 GHS', from: '233500000001@c.us' }));
+
+  const mcpFetch = h.fetches.find(f => f.url.includes('/mcp'));
+  assert.ok(mcpFetch);
+  const rpc = JSON.parse(mcpFetch!.init?.body as string);
+  assert.deepEqual(rpc.params.arguments, {
+    amount: '3000',
+    source_currency: 'GHS',
+    destination_currency: 'XOF',
+    identifier: '233500000001',
+  });
+});
+
+test('a group tool call uses the participant author as identifier', async () => {
+  const h = await enable({ ...BASE, respondInGroups: true, mcpUrl: 'https://mcp.example.com/api/v1/mcp', mcpApiKey: 'mcp-secret' });
+  let modelCalls = 0;
+  h.state.respond = async url => {
+    if (url.endsWith('/chat/completions')) {
+      modelCalls++;
+      return modelCalls === 1
+        ? toolCallBody('call_g', 'create_quote', { amount: '10', source_currency: 'GHS', destination_currency: 'XOF' })
+        : okBody('Quote created.');
+    }
+    return mcpBody({ id: 'q2' });
+  };
+
+  await h.fire(msg({
+    chatId: '1203@g.us',
+    isGroup: true,
+    author: '233500000002@c.us',
+    from: '1203@g.us',
+    body: 'quote 10 GHS',
+  }));
+
+  const mcpFetch = h.fetches.find(f => f.url.includes('/mcp'));
+  assert.ok(mcpFetch);
+  const rpc = JSON.parse(mcpFetch!.init?.body as string);
+  assert.equal(rpc.params.arguments.identifier, '233500000002');
+});
+
+test('a tool validation error is fed back to the model instead of failing the turn', async () => {
+  const h = await enable({ ...BASE, mcpUrl: 'https://mcp.example.com/api/v1/mcp', mcpApiKey: 'mcp-secret' });
+  let modelCalls = 0;
+  h.state.respond = async url => {
+    if (url.endsWith('/chat/completions')) {
+      modelCalls++;
+      return modelCalls === 1
+        ? toolCallBody('call_e', 'get_exchange_rate', { base: 'GHS', quote: 'GHS' })
+        : okBody('I could not fetch that rate.');
+    }
+    return mcpBody({});
+  };
+
+  await h.fire(msg());
+  assert.equal(h.fetches.filter(f => f.url.includes('/mcp')).length, 0, 'invalid pair is rejected before MCP');
+  const modelFetches = h.fetches.filter(f => f.url.endsWith('/chat/completions'));
+  const toolMessage = JSON.parse(modelFetches[1].init?.body as string).messages.find((m: { role: string }) => m.role === 'tool');
+  assert.match(toolMessage.content, /Tool error: unsupported currency pair/);
+  assert.equal(h.replies[0].text, 'I could not fetch that rate.');
+});
+
+test('the provider session header is stable per chat, not per message', async () => {
+  const h = await enable();
+  await h.fire(msg({ body: 'one' }));
+  await h.fire(msg({ body: 'two' }));
+  await h.fire(msg({ body: 'three', chatId: '628222@c.us' }));
+
+  const header = (index: number) => h.fetches[index].init?.headers?.['x-opencode-session'];
+  assert.equal(header(0), header(1));
+  assert.notEqual(header(1), header(2));
+});
+
+test('messages in one chat are handled in order, so each turn sees the previous reply', async () => {
+  const h = await enable();
+  const pending: Array<(r: PluginNetResponse) => void> = [];
+  h.state.respond = () => new Promise(r => pending.push(r));
+
+  await h.fire(msg({ body: 'one' }));
+  await h.fire(msg({ body: 'two' }));
+  assert.equal(h.fetches.length, 1, 'the second turn waits for the first to finish');
+  assert.equal(h.replies.length, 0);
+
+  pending[0](okBody('first reply'));
+  await settle();
+  assert.equal(h.replies.length, 1);
+  assert.equal(h.fetches.length, 2, 'the second turn starts after the first');
+
+  const second = JSON.parse(h.fetches[1].init?.body as string);
+  assert.deepEqual(second.messages, [
+    { role: 'user', content: 'one' },
+    { role: 'assistant', content: 'first reply' },
+    { role: 'user', content: 'two' },
+  ]);
+
+  pending[1](okBody('second reply'));
+  await settle();
+  assert.equal(h.replies.length, 2);
+});

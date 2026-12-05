@@ -8,6 +8,18 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+### Added
+
+- Multi-turn conversation history per chat (`maxHistoryMessages`, `historyTtlMinutes`), so a reply to a menu no longer starts from a blank context.
+- Optional MCP tool calling (`mcpUrl`, `mcpApiKey`, `maxToolRounds`) for OpenAI-compatible function calling against a Streamable HTTP MCP server.
+- Tool schemas for `get_exchange_rate` and `create_quote`. The customer's WhatsApp id is injected from trusted message metadata and is never model-supplied.
+
+### Fixed
+
+- `x-opencode-session` is now keyed by chat rather than by message id, so server-side sessions stay stable across a conversation.
+
 ## [0.1.7] - 2026-11-21
 
 ### Changed

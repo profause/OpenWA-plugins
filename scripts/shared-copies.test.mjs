@@ -10,9 +10,9 @@ import { readFileSync } from 'node:fs';
 const GROUPS = [
   ['chatwoot-adapter/chat-lock.ts', 'http-action/chat-lock.ts', 'typebot-connector/chat-lock.ts', 'rocketchat-adapter/chat-lock.ts'],
   ['chatwoot-adapter/multipart.ts', 'typebot-connector/multipart.ts', 'voice-transcription/multipart.ts'],
-  ['http-action/jid.ts', 'typebot-connector/jid.ts', 'after-hours/jid.ts', 'faq-bot/jid.ts', 'chat-flow/jid.ts', 'ai-responder/jid.ts'],
+  ['http-action/jid.ts', 'typebot-connector/jid.ts', 'after-hours/jid.ts', 'faq-bot/jid.ts', 'chat-flow/jid.ts', 'ai-responder-v2/jid.ts'],
   ['after-hours/cooldown.ts', 'faq-bot/cooldown.ts', 'http-action/cooldown.ts'],
-  ['typebot-connector/md-to-wa.ts', 'ai-responder/md-to-wa.ts'],
+  ['typebot-connector/md-to-wa.ts', 'ai-responder-v2/md-to-wa.ts'],
   ['after-hours/send-outcome.ts', 'faq-bot/send-outcome.ts'],
 ];
 

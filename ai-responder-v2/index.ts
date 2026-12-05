@@ -1,7 +1,11 @@
 import type { IPlugin, PluginContext, HookContext, HookResult, IncomingMessage } from '../types/openwa';
-import { fetchChatCompletion, type ChatCompletionConfig } from './api-client.ts';
+import type { ChatCompletionConfig, ChatMessage } from './api-client.ts';
+import { runChatTurn } from './chat-turn.ts';
 import { isBroadcastJid } from './jid.ts';
 import { mdToWhatsApp } from './md-to-wa.ts';
+import { ChatHistory } from './history.ts';
+import { executeToolCall, KUPAPAY_TOOLS } from './tools.ts';
+import type { McpConfig } from './mcp-client.ts';
 
 declare const __PLUGIN_VERSION__: string;
 const PLUGIN_VERSION = typeof __PLUGIN_VERSION__ !== 'undefined' ? __PLUGIN_VERSION__ : '0.0.0-dev';
@@ -13,16 +17,56 @@ export interface ResponderConfig extends ChatCompletionConfig {
   maxRepliesPerChatPerHour: number;
   maxRepliesPerSessionPerHour: number;
   respondInGroups: boolean;
+  /** KupaPay MCP endpoint. Empty disables tool calling. */
+  mcpUrl: string;
+  /** Bearer token for the MCP endpoint. Empty disables tool calling. */
+  mcpApiKey: string;
+  /** Prior user+assistant messages replayed per chat. 0 keeps the old single-turn behavior. */
+  maxHistoryMessages: number;
+  /** Idle time after which a chat's history is dropped. */
+  historyTtlMinutes: number;
+  /** Tool-calling rounds before the model must answer in text. */
+  maxToolRounds: number;
 }
 
 // Plain http is accepted only for a model on the gateway's own machine. Anywhere else it would carry the
 // API key and every contact's message in clear text. `URL.hostname` keeps the brackets on IPv6.
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+// Hard bounds on the in-memory history, independent of any per-session override.
+const HISTORY_HARD_MAX_MESSAGES = 50;
+const HISTORY_HARD_TTL_MS = 7 * 24 * 60 * 60_000;
+const HISTORY_MAX_CHATS = 500;
+
 // A whole number of at least 1, else the fallback. The host never enforces a configSchema bound.
 function atLeastOne(raw: unknown, fallback: number): number {
   const n = Math.floor(Number(raw));
   return Number.isFinite(n) && n >= 1 ? n : fallback;
+}
+
+// A whole number clamped to [min, max]. `undefined`, `null` and a blank string mean "use the default"
+// (the config API stores a cleared field as ""), not zero.
+function intOption(raw: unknown, fallback: number, min: number, max: number): number {
+  if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) return fallback;
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function validateHttpUrl(raw: string, field: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`ai-responder: ${field} must be a valid URL`);
+  }
+  const loopbackHttp = url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
+  if ((url.protocol !== 'https:' && !loopbackHttp) || url.username || url.password || url.search || url.hash) {
+    throw new Error(
+      `ai-responder: ${field} must be an https URL without embedded credentials, query string or fragment (http only for localhost, 127.0.0.1 or [::1])`,
+    );
+  }
+  return url;
 }
 
 export function parseConfig(raw: Record<string, unknown>): ResponderConfig {
@@ -31,23 +75,17 @@ export function parseConfig(raw: Record<string, unknown>): ResponderConfig {
   // default is seeded into the stored config, which is what the gate reads.
   const apiBaseUrl = String(raw.apiBaseUrl ?? '').trim();
   if (!apiBaseUrl) throw new Error('ai-responder: apiBaseUrl is required');
-  let url: URL;
-  try {
-    url = new URL(apiBaseUrl);
-  } catch {
-    throw new Error('ai-responder: apiBaseUrl must be a valid URL');
-  }
-  const loopbackHttp = url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
-  if ((url.protocol !== 'https:' && !loopbackHttp) || url.username || url.password || url.search || url.hash) {
-    throw new Error(
-      'ai-responder: apiBaseUrl must be an https URL without embedded credentials, query string or fragment (http only for localhost, 127.0.0.1 or [::1])',
-    );
-  }
+  validateHttpUrl(apiBaseUrl, 'apiBaseUrl');
 
   const apiKey = String(raw.apiKey ?? '').trim();
   if (!apiKey) throw new Error('ai-responder: apiKey is required');
   const model = String(raw.model ?? 'gpt-4o-mini').trim();
   if (!model) throw new Error('ai-responder: model is required');
+
+  // Tools are optional. Both halves must be present; a stale URL with no key simply leaves them off.
+  const mcpUrl = String(raw.mcpUrl ?? '').trim();
+  if (mcpUrl) validateHttpUrl(mcpUrl, 'mcpUrl');
+  const mcpApiKey = String(raw.mcpApiKey ?? '').trim();
 
   return {
     apiBaseUrl,
@@ -63,6 +101,11 @@ export function parseConfig(raw: Record<string, unknown>): ResponderConfig {
     maxRepliesPerChatPerHour: atLeastOne(raw.maxRepliesPerChatPerHour, 20),
     maxRepliesPerSessionPerHour: atLeastOne(raw.maxRepliesPerSessionPerHour, 200),
     respondInGroups: raw.respondInGroups === true,
+    mcpUrl,
+    mcpApiKey,
+    maxHistoryMessages: intOption(raw.maxHistoryMessages, 12, 0, HISTORY_HARD_MAX_MESSAGES),
+    historyTtlMinutes: intOption(raw.historyTtlMinutes, 360, 1, Math.floor(HISTORY_HARD_TTL_MS / 60_000)),
+    maxToolRounds: intOption(raw.maxToolRounds, 4, 1, 8),
   };
 }
 
@@ -93,6 +136,25 @@ function truncate(s: string, max: number): string {
   return /[\ud800-\udbff]$/.test(cut) ? cut.slice(0, -1) : cut;
 }
 
+// A stable per-chat key for the provider's optional server-side session feature. It must not be the
+// message id: a new id every turn would reset the session and reproduce the menu loop this fixes.
+function providerSessionKey(chatId: string): string {
+  return `kupapay-user-${chatId.replace(/[^\w@.:-]/g, '_')}`;
+}
+
+// Meta's wa_id is the phone digits; OpenWA hands us a JID. Normalise phone JIDs to the same shape so
+// the quote identifier matches what the Core API already receives from the Meta-based bot. Keep a
+// privacy id (@lid) whole: it has no phone mapping at hook time.
+function senderIdentifier(jid: string): string {
+  const value = jid.trim();
+  const at = value.lastIndexOf('@');
+  if (at < 0) return value;
+  const domain = value.slice(at + 1).toLowerCase();
+  const local = value.slice(0, at).split(':')[0];
+  if ((domain === 'c.us' || domain === 's.whatsapp.net') && /^\d+$/.test(local)) return local;
+  return value;
+}
+
 export default class AIResponder implements IPlugin {
   // Held for healthCheck(), which the host calls with no context of its own.
   private ctx: PluginContext | null = null;
@@ -105,6 +167,27 @@ export default class AIResponder implements IPlugin {
   private inFlight = 0;
   /** sessionId -> recently claimed message ids, oldest first. */
   private readonly seen = new Map<string, Set<string>>();
+  /** sessionId:chatId -> recent user/assistant turns. Never persisted and never financial state. */
+  private readonly history = new ChatHistory({
+    maxMessages: HISTORY_HARD_MAX_MESSAGES,
+    ttlMs: HISTORY_HARD_TTL_MS,
+    maxChats: HISTORY_MAX_CHATS,
+  });
+  /** sessionId + chatId -> tail of that chat's in-flight chain, so turns are applied in order. */
+  private readonly chatQueues = new Map<string, Promise<void>>();
+
+  private runInOrder(key: string, task: () => Promise<void>): void {
+    const previous = this.chatQueues.get(key) ?? Promise.resolve();
+    const next = previous.then(task, task);
+    this.chatQueues.set(key, next);
+    void next
+      .catch(() => {
+        // The task logs its own failure; this only keeps the chain alive for the next message.
+      })
+      .finally(() => {
+        if (this.chatQueues.get(key) === next) this.chatQueues.delete(key);
+      });
+  }
 
   async onEnable(ctx: PluginContext): Promise<void> {
     this.ctx = ctx;
@@ -172,11 +255,17 @@ export default class AIResponder implements IPlugin {
     seen.add(m.id);
     if (seen.size > SEEN_PER_SESSION) seen.delete(seen.values().next().value as string);
 
-    const { chatId, id, body, from, } = m;
+    const { chatId, id, body } = m;
+    // In a group `from` is the group, so the sender is `author`; in a 1:1 chat it is `from`.
+    const sender = m.isGroup && m.author ? m.author : m.from;
+    const identifier = senderIdentifier(sender);
+    const chatKey = `${sessionId}\u0000${chatId}`;
     this.inFlight++;
-    void this.answer(ctx, cfg, sessionId, chatId, id, body, from)
-      .catch(e => ctx.logger.error(`ai-responder: reply to ${id} failed`, e))
-      .finally(() => this.inFlight--);
+    this.runInOrder(chatKey, () =>
+      this.answer(ctx, cfg, sessionId, chatId, id, body, identifier)
+        .catch(e => ctx.logger.error(`ai-responder: reply to ${id} failed`, e))
+        .finally(() => this.inFlight--),
+    );
     // Claimed before the outcome is known. A provider failure is logged and ends in silence rather than
     // in another plugin answering a message that was meant for this one.
     return { continue: false };
@@ -223,7 +312,8 @@ export default class AIResponder implements IPlugin {
     return true;
   }
 
-  // Single turn: only this message (and the system prompt) is sent, with no earlier conversation.
+  // Multi-turn within the configured history window, with a bounded tool-call loop. Only this message is
+  // replayed fresh; earlier turns come from the in-memory history.
   private async answer(
     ctx: PluginContext,
     cfg: ResponderConfig,
@@ -231,11 +321,38 @@ export default class AIResponder implements IPlugin {
     chatId: string,
     messageId: string,
     body: string,
-    idempotencyKey: string,
+    identifier: string,
   ): Promise<void> {
-    const text = await fetchChatCompletion(ctx.net.fetch.bind(ctx.net), cfg, truncate(body.trim(),cfg.maxInputChars), idempotencyKey);
+    const key = `${sessionId}\u0000${chatId}`;
+    const input = truncate(body.trim(), cfg.maxInputChars);
+
+    const messages: ChatMessage[] = [];
+    if (cfg.systemPrompt && cfg.systemPrompt.trim()) {
+      messages.push({ role: 'system', content: cfg.systemPrompt.trim() });
+    }
+    messages.push(...this.history.get(key, cfg.maxHistoryMessages, cfg.historyTtlMinutes * 60_000));
+    messages.push({ role: 'user', content: input });
+
+    const fetchFn = ctx.net.fetch.bind(ctx.net);
+    const tools = cfg.mcpUrl && cfg.mcpApiKey ? KUPAPAY_TOOLS : [];
+    const mcp: McpConfig = { url: cfg.mcpUrl, apiKey: cfg.mcpApiKey, timeoutMs: cfg.timeoutMs };
+
+    const text = await runChatTurn({
+      fetch: fetchFn,
+      config: cfg,
+      messages,
+      tools,
+      execute: call => executeToolCall(call, { fetch: fetchFn, mcp, identifier }),
+      sessionKey: providerSessionKey(chatId),
+      maxToolRounds: cfg.maxToolRounds,
+    });
+
     const formatted = mdToWhatsApp(text.trim()).trim();
     if (!formatted) throw new Error('AI API returned an empty reply after formatting');
     await ctx.messages.reply(sessionId, chatId, messageId, formatted);
+
+    // Store what the customer actually saw, not the raw provider text. A failed send never reaches here,
+    // so a phantom assistant turn cannot enter the history.
+    this.history.appendTurn(key, input, truncate(formatted, cfg.maxInputChars));
   }
 }
