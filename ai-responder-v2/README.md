@@ -37,8 +37,9 @@
   clears on restart or after `historyTtlMinutes` idle. Set `maxHistoryMessages` to `0` for the old
   single-turn behavior.
 - **Optional MCP tool calling.** Point `mcpUrl` at a Streamable HTTP MCP server and set `mcpApiKey`,
-  and the model can call `get_exchange_rate` and `create_quote`. The customer's WhatsApp id is
-  injected from trusted message metadata, never model-supplied. Leave `mcpUrl` empty to disable it.
+  and the model can call `get_exchange_rate`, `list_payment_methods`, `create_quote`,
+  `create_transfer`, and `get_payment_instructions`. The customer's WhatsApp id is injected from
+  trusted message metadata and is never model-supplied. Leave `mcpUrl` empty to disable it.
 - **WhatsApp formatting.** The model's Markdown (bold, italic, strikethrough, links, headings) is
   converted before sending, and the answer goes out as a quoted reply.
 - **Bounded cost.** Hourly limits per chat and per session, input cut to `maxInputChars`, output capped
@@ -207,12 +208,14 @@ in that override too. Without it the plugin skips the message and logs that the 
 - **Contacts can steer the replies.** A message is model input, so a contact can talk the model into
   writing whatever they want (a false promise, a price, a link, offensive text), and it is sent from
   the account as a reply. The reply only ever goes to the chat the message came from, which with
-  `respondInGroups` on is the whole group. With tool calling enabled, the model can call only the two
-  declared MCP tools (`get_exchange_rate`, `create_quote`); it cannot message another chat, read other
-  conversations or call anything else. `create_quote` creates a quote only, never a transfer, and the
-  customer's identifier is injected from trusted metadata rather than accepted from the model. Nothing
-  reviews a reply before it is sent, so do not enable the plugin where a wrong answer in the account's
-  name is unacceptable.
+  `respondInGroups` on is the whole group. With tool calling enabled, the model can call only the
+  declared MCP tools (`get_exchange_rate`, `list_payment_methods`, `create_quote`,
+  `create_transfer`, `get_payment_instructions`); it cannot message another chat, read other
+  conversations or call anything else. `create_quote` creates a quote only, never a transfer;
+  `create_transfer` requires the model to set `confirmed: true` after the customer confirms the full
+  summary, and the customer's identifier is injected from trusted metadata rather than accepted from
+  the model. Nothing reviews a reply before it is sent, so do not enable the plugin where a wrong
+  answer in the account's name is unacceptable.
 - **Loop and cost bounds.** The plugin never answers its own messages, a channel or a broadcast. A loop
   with another autoresponder is capped at `maxRepliesPerChatPerHour` replies per chat per hour, and all
   traffic on a session at `maxRepliesPerSessionPerHour`. Each call is bounded by `maxInputChars` in,

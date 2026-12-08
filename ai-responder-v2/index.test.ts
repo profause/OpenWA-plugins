@@ -383,7 +383,7 @@ const toolCallBody = (id: string, name: string, args: Record<string, unknown>): 
   }),
 });
 
-const mcpBody = (structured: Record<string, unknown>): PluginNetResponse => ({
+const mcpBody = (structured: unknown): PluginNetResponse => ({
   ok: true,
   status: 200,
   statusText: 'OK',
@@ -468,7 +468,11 @@ test('executes a model tool call against the MCP endpoint and returns the result
   const modelFetches = h.fetches.filter(f => f.url.endsWith('/chat/completions'));
   const first = JSON.parse(modelFetches[0].init?.body as string);
   assert.equal(first.tool_choice, 'auto');
-  assert.equal(first.tools.length, 2);
+  assert.equal(first.tools.length, 5);
+  assert.deepEqual(
+    first.tools.map((tool: { function: { name: string } }) => tool.function.name),
+    ['get_exchange_rate', 'list_payment_methods', 'create_quote', 'create_transfer', 'get_payment_instructions'],
+  );
   assert.equal(first.tools[0].function.name, 'get_exchange_rate');
   const quoteTool = first.tools.find((tool: { function: { name: string } }) => tool.function.name === 'create_quote');
   assert.ok(quoteTool);
@@ -599,4 +603,133 @@ test('messages in one chat are handled in order, so each turn sees the previous 
   pending[1](okBody('second reply'));
   await settle();
   assert.equal(h.replies.length, 2);
+});
+
+test('lists payment methods through MCP', async () => {
+  const h = await enable({ ...BASE, mcpUrl: 'https://mcp.example.com/api/v1/mcp', mcpApiKey: 'mcp-secret' });
+  let modelCalls = 0;
+  h.state.respond = async url => {
+    if (url.endsWith('/chat/completions')) {
+      modelCalls++;
+      return modelCalls === 1
+        ? toolCallBody('call_m', 'list_payment_methods', {})
+        : okBody('Choose a method.');
+    }
+    return mcpBody([{ id: 'mtn', alias: 'MTN', name: 'MTN Mobile Money' }]);
+  };
+
+  await h.fire(msg());
+  const mcpFetch = h.fetches.find(f => f.url.includes('/mcp'));
+  assert.ok(mcpFetch);
+  const rpc = JSON.parse(mcpFetch!.init?.body as string);
+  assert.equal(rpc.params.name, 'list_payment_methods');
+  assert.deepEqual(rpc.params.arguments, {});
+  assert.equal(h.replies[0].text, 'Choose a method.');
+});
+
+test('create_transfer injects the trusted sender id and requires explicit confirmation', async () => {
+  const h = await enable({ ...BASE, mcpUrl: 'https://mcp.example.com/api/v1/mcp', mcpApiKey: 'mcp-secret' });
+  let modelCalls = 0;
+  h.state.respond = async url => {
+    if (url.endsWith('/chat/completions')) {
+      modelCalls++;
+      return modelCalls === 1
+        ? toolCallBody('call_t', 'create_transfer', {
+            amount: '500',
+            direction: 'GHS_XOF',
+            confirmed: true,
+            sender: { name: 'Ama Mensah', mobileNumber: '0244000000' },
+            beneficiary: {
+              accountNumber: '0700000000',
+              address: 'Abidjan',
+              name: 'Blessing A.',
+              paymentMethod: 'wave',
+            },
+          })
+        : okBody('Transfer created.');
+    }
+    return mcpBody({ reference: 'KP-ABC', status: 'DRAFT' });
+  };
+
+  await h.fire(msg({ body: 'Yes, send it', from: '233500000001@c.us' }));
+  const mcpFetch = h.fetches.find(f => f.url.includes('/mcp'));
+  assert.ok(mcpFetch);
+  const rpc = JSON.parse(mcpFetch!.init?.body as string);
+  assert.equal(rpc.params.name, 'create_transfer');
+  assert.equal(rpc.params.arguments.identifier, '233500000001');
+  assert.equal(rpc.params.arguments.confirmed, true);
+  assert.equal(rpc.params.arguments.direction, 'GHS_XOF');
+  assert.deepEqual(rpc.params.arguments.sender, { name: 'Ama Mensah', mobileNumber: '0244000000' });
+  assert.deepEqual(rpc.params.arguments.beneficiary, {
+    accountNumber: '0700000000',
+    address: 'Abidjan',
+    name: 'Blessing A.',
+    paymentMethod: 'wave',
+  });
+});
+
+test('create_transfer refuses an unconfirmed tool call before MCP', async () => {
+  const h = await enable({ ...BASE, mcpUrl: 'https://mcp.example.com/api/v1/mcp', mcpApiKey: 'mcp-secret' });
+  let modelCalls = 0;
+  h.state.respond = async url => {
+    if (url.endsWith('/chat/completions')) {
+      modelCalls++;
+      return modelCalls === 1
+        ? toolCallBody('call_x', 'create_transfer', {
+            amount: '500',
+            direction: 'GHS_XOF',
+            confirmed: false,
+            sender: { name: 'Ama' },
+            beneficiary: { accountNumber: '0700', address: 'Abidjan', name: 'Blessing', paymentMethod: 'wave' },
+          })
+        : okBody('I need your confirmation first.');
+    }
+    return mcpBody({});
+  };
+
+  await h.fire(msg());
+  assert.equal(h.fetches.filter(f => f.url.includes('/mcp')).length, 0, 'no MCP call for an unconfirmed transfer');
+  const modelFetches = h.fetches.filter(f => f.url.endsWith('/chat/completions'));
+  const toolMessage = JSON.parse(modelFetches[1].init?.body as string).messages.find((m: { role: string }) => m.role === 'tool');
+  assert.match(toolMessage.content, /explicit customer confirmation is required/);
+});
+
+test('get_payment_instructions injects the trusted sender id', async () => {
+  const h = await enable({ ...BASE, mcpUrl: 'https://mcp.example.com/api/v1/mcp', mcpApiKey: 'mcp-secret' });
+  let modelCalls = 0;
+  h.state.respond = async url => {
+    if (url.endsWith('/chat/completions')) {
+      modelCalls++;
+      return modelCalls === 1
+        ? toolCallBody('call_i', 'get_payment_instructions', {
+            direction: 'GHS_XOF',
+            method: 'mtn',
+            transfer_reference: 'KP-ABC',
+          })
+        : okBody('Send to the account below.');
+    }
+    return mcpBody({ account: '0244000000', direction: 'GHS_XOF', method: 'mtn' });
+  };
+
+  await h.fire(msg({ from: '233500000001@c.us' }));
+  const mcpFetch = h.fetches.find(f => f.url.includes('/mcp'));
+  assert.ok(mcpFetch);
+  const rpc = JSON.parse(mcpFetch!.init?.body as string);
+  assert.equal(rpc.params.name, 'get_payment_instructions');
+  assert.deepEqual(rpc.params.arguments, {
+    direction: 'GHS_XOF',
+    method: 'mtn',
+    identifier: '233500000001',
+    transfer_reference: 'KP-ABC',
+  });
+});
+
+test('no model-facing tool schema exposes identifier', async () => {
+  const h = await enable({ ...BASE, mcpUrl: 'https://mcp.example.com/api/v1/mcp', mcpApiKey: 'mcp-secret' });
+  await h.fire(msg());
+  const body = JSON.parse(h.fetches[0].init?.body as string);
+  for (const tool of body.tools as Array<{ function: { name: string; parameters: { properties?: Record<string, unknown> } } }>) {
+    const properties = tool.function.parameters.properties ?? {};
+    assert.ok(!Object.prototype.hasOwnProperty.call(properties, 'identifier'), tool.function.name);
+  }
 });

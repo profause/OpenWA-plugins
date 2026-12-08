@@ -329,7 +329,7 @@
   {
     "id": "ai-responder-v2",
     "name": "AI Responder",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "type": "extension",
     "status": "beta",
     "description": "Auto-replies to inbound WhatsApp messages with an OpenAI-compatible Chat Completions API. Multi-turn per chat, optional MCP tool calling, rate-limited per chat and per session, and last in the responder chain.",
@@ -346,11 +346,11 @@
     ],
     "minOpenWAVersion": "0.8.0",
     "testedOpenWAVersion": "0.31.0",
-    "releasedAt": "2026-12-05",
+    "releasedAt": "2026-12-07",
     "repoPath": "ai-responder-v2",
     "repoUrl": "https://github.com/rmyndharis/OpenWA-plugins",
     "homepage": "https://github.com/rmyndharis/OpenWA-plugins/tree/main/ai-responder-v2",
-    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/ai-responder-v2-v0.2.0/ai-responder-v2.zip#sha256=70f9c8277919b2e62e1e07c809906652f5f75f36fa5a596c45c746d1ec22f48f",
+    "download": "https://github.com/rmyndharis/OpenWA-plugins/releases/download/ai-responder-v2-v0.2.1/ai-responder-v2.zip#sha256=f43f7f58e2f3a5a8980afdde2d55273e897fadc5dc4a851d535c21bcc5cc1b9a",
     "permissions": [
       "net:fetch",
       "messages:send"

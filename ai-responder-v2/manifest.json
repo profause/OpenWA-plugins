@@ -1,7 +1,7 @@
 {
   "id": "ai-responded-v2",
   "name": "AI Responder",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "extension",
   "main": "dist/index.js",
   "description": "Auto-replies to inbound WhatsApp messages with an OpenAI-compatible Chat Completions API. Multi-turn per chat, optional MCP tool calling, rate-limited per chat and per session, and last in the responder chain.",

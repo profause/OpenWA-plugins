@@ -8,6 +8,18 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-07
+
+### Added
+
+- Tool schemas for `list_payment_methods`, `create_transfer`, and `get_payment_instructions`.
+- `identifier` is injected for every authenticated tool and is never exposed in a model-facing schema.
+- `create_transfer` is rejected before the MCP call unless the model sets `confirmed: true`.
+
+### Changed
+
+- Documented that the MCP server must run in stateless Streamable HTTP mode, which the plugin's single-POST `tools/call` client requires.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added
