@@ -140,11 +140,11 @@ export const KUPAPAY_TOOLS: ToolDefinition[] = [
     function: {
       name: 'get_payment_instructions',
       description:
-        'Fetch the account and reference details the customer must use to fund a transfer that exists in DRAFT or AWAITING_PAYMENT. Call only after create_transfer succeeds. The result is instructions, not proof of payment. The customer identifier is added automatically.',
+        'Fetch the payment account, account name, provider, and payment-reference format for a transfer that exists in DRAFT or AWAITING_PAYMENT. Call only after create_transfer succeeds. Returned fields vary; present only what the tool returns. The result is instructions, not proof of payment. The customer identifier is added automatically.',
       parameters: {
         type: 'object',
         additionalProperties: false,
-        required: ['direction', 'method', 'transfer_reference'],
+        required: ['direction', 'method'],
         properties: {
           direction: {
             type: 'string',
@@ -155,11 +155,6 @@ export const KUPAPAY_TOOLS: ToolDefinition[] = [
             type: 'string',
             maxLength: 128,
             description: 'Payment method alias or name used for the transfer.',
-          },
-          transfer_reference: {
-            type: 'string',
-            maxLength: 64,
-            description: 'Reference returned by create_transfer.',
           },
         },
       },
@@ -186,7 +181,6 @@ const LIMITS = {
   paymentMethod: 32,
   identifier: 128,
   method: 128,
-  transferReference: 64,
 } as const;
 
 function asString(value: unknown): string {
@@ -346,17 +340,12 @@ export async function executeToolCall(call: ToolCall, ctx: ToolExecutorContext):
     const direction = normalizeDirection(args.direction);
     if (!direction) throw new Error('unsupported transfer direction; use GHS_XOF or XOF_GHS');
     const method = asString(args.method);
-    const transferReference = asString(args.transfer_reference);
-    if (!method || !transferReference) {
-      throw new Error('method and transfer_reference are required');
-    }
+    if (!method) throw new Error('method is required');
     assertMax(method, LIMITS.method, 'method');
-    assertMax(transferReference, LIMITS.transferReference, 'transfer_reference');
     return callMcpTool(ctx.fetch, ctx.mcp, name, {
       direction,
       method,
       identifier: trustedIdentifier(ctx),
-      transfer_reference: transferReference,
     });
   }
 

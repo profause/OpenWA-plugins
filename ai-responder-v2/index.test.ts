@@ -728,11 +728,16 @@ test('get_payment_instructions injects the trusted sender id', async () => {
         ? toolCallBody('call_i', 'get_payment_instructions', {
             direction: 'GHS_XOF',
             method: 'mtn',
-            transfer_reference: 'KP-ABC',
           })
         : okBody('Send to the account below.');
     }
-    return mcpBody({ account: '0244000000', direction: 'GHS_XOF', method: 'mtn' });
+    return mcpBody({
+      account: '0244000000',
+      accountName: 'Kupapay Ghana',
+      direction: 'GHS_XOF',
+      provider_name: 'MTN Ghana',
+      reference_format: 'KP-{id}',
+    });
   };
 
   await h.fire(msg({ from: '233500000001@c.us' }));
@@ -744,7 +749,6 @@ test('get_payment_instructions injects the trusted sender id', async () => {
     direction: 'GHS_XOF',
     method: 'mtn',
     identifier: '233500000001',
-    transfer_reference: 'KP-ABC',
   });
 });
 

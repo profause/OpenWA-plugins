@@ -12,6 +12,8 @@ The version here always matches `manifest.json`'s `version`.
 
 - Tool failures are now logged with their real reason instead of being silently replaced by a generic model-facing message.
 - `create_transfer` tool descriptions no longer imply that a quote or a `confirmed=false` summary call is part of the transfer flow; the model must recap collected details for explicit confirmation and call the tool once with `confirmed: true`.
+- `get_payment_instructions` description now matches the MCP response (`account`, `accountName`, `provider_name`, `reference_format`) instead of implying currency/method fields are returned.
+- `get_payment_instructions` no longer requires or sends `transfer_reference`; its accepted arguments are now `direction`, `method`, and the injected identifier.
 
 ## [0.2.1] - 2026-12-07
 
