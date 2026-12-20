@@ -14,6 +14,8 @@ export interface ChatTurnOptions {
   tools: ToolDefinition[];
   /** Executes one tool call. Throwing is safe: the error is fed back to the model as the result. */
   execute: (call: ToolCall) => Promise<string>;
+  /** Called with the real error before it is replaced by a model-facing message. */
+  onToolError?: (toolName: string, error: unknown) => void;
   sessionKey: string;
   /** Extra model round-trips allowed after the first call. One final tool-less call always follows. */
   maxToolRounds: number;
@@ -46,6 +48,7 @@ export async function runChatTurn(options: ChatTurnOptions): Promise<string> {
       try {
         content = await execute(call);
       } catch (error) {
+        options.onToolError?.(call.function.name, error);
         const reason = error instanceof Error ? error.message : String(error);
         content = `Tool error: ${reason}. Tell the customer the service is temporarily unavailable; do not invent rates, quotes or statuses.`;
       }

@@ -90,7 +90,7 @@ export const KUPAPAY_TOOLS: ToolDefinition[] = [
     function: {
       name: 'create_transfer',
       description:
-        'Create a transfer only after the customer explicitly confirms the complete summary. Use the exact amount and direction from the quote. This starts a transfer in DRAFT; it does not confirm payment. The customer identifier is added automatically.',
+        'Create a transfer only after the customer explicitly confirms the details collected in the chat. Use the exact amount and direction the customer provided; no quote is needed. This starts a transfer in DRAFT; it does not confirm payment. The customer identifier is added automatically.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -98,7 +98,7 @@ export const KUPAPAY_TOOLS: ToolDefinition[] = [
         properties: {
           amount: {
             type: 'string',
-            description: 'Positive decimal amount in the source currency, copied from the confirmed quote.',
+            description: 'Positive decimal amount in the source currency, collected from the customer.',
           },
           direction: {
             type: 'string',
@@ -107,7 +107,7 @@ export const KUPAPAY_TOOLS: ToolDefinition[] = [
           },
           confirmed: {
             type: 'boolean',
-            description: 'Set true only after the customer explicitly confirms the complete transfer summary.',
+            description: 'Set true only after the customer explicitly confirms the collected transfer details. False is rejected.',
           },
           sender: {
             type: 'object',

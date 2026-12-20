@@ -565,6 +565,9 @@ test('a tool validation error is fed back to the model instead of failing the tu
   const toolMessage = JSON.parse(modelFetches[1].init?.body as string).messages.find((m: { role: string }) => m.role === 'tool');
   assert.match(toolMessage.content, /Tool error: unsupported currency pair/);
   assert.equal(h.replies[0].text, 'I could not fetch that rate.');
+  const errorLogs = h.logs.filter(l => l.startsWith('error'));
+  assert.equal(errorLogs.length, 1, 'the real tool error is logged for diagnosis');
+  assert.match(errorLogs[0], /tool get_exchange_rate failed unsupported currency pair/);
 });
 
 test('the provider session header is stable per chat, not per message', async () => {

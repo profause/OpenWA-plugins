@@ -343,6 +343,8 @@ export default class AIResponder implements IPlugin {
       messages,
       tools,
       execute: call => executeToolCall(call, { fetch: fetchFn, mcp, identifier }),
+      onToolError: (toolName, error) =>
+        ctx.logger.error(`ai-responder: tool ${toolName} failed`, error instanceof Error ? error : new Error(String(error))),
       sessionKey: providerSessionKey(chatId),
       maxToolRounds: cfg.maxToolRounds,
     });

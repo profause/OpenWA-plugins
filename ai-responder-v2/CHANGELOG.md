@@ -8,6 +8,11 @@ The version here always matches `manifest.json`'s `version`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Tool failures are now logged with their real reason instead of being silently replaced by a generic model-facing message.
+- `create_transfer` tool descriptions no longer imply that a quote or a `confirmed=false` summary call is part of the transfer flow; the model must recap collected details for explicit confirmation and call the tool once with `confirmed: true`.
+
 ## [0.2.1] - 2026-12-07
 
 ### Added
