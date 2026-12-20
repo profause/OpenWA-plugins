@@ -627,6 +627,27 @@ test('lists payment methods through MCP', async () => {
   assert.equal(h.replies[0].text, 'Choose a method.');
 });
 
+test('lists payment methods filtered by currency through MCP', async () => {
+  const h = await enable({ ...BASE, mcpUrl: 'https://mcp.example.com/api/v1/mcp', mcpApiKey: 'mcp-secret' });
+  let modelCalls = 0;
+  h.state.respond = async url => {
+    if (url.endsWith('/chat/completions')) {
+      modelCalls++;
+      return modelCalls === 1
+        ? toolCallBody('call_m', 'list_payment_methods', { currency: 'GHS' })
+        : okBody('Choose a method.');
+    }
+    return mcpBody([{ id: 'mtn', alias: 'MTN', name: 'MTN Mobile Money' }]);
+  };
+
+  await h.fire(msg());
+  const mcpFetch = h.fetches.find(f => f.url.includes('/mcp'));
+  assert.ok(mcpFetch);
+  const rpc = JSON.parse(mcpFetch!.init?.body as string);
+  assert.equal(rpc.params.name, 'list_payment_methods');
+  assert.deepEqual(rpc.params.arguments, { currency: 'GHS' });
+});
+
 test('create_transfer injects the trusted sender id and requires explicit confirmation', async () => {
   const h = await enable({ ...BASE, mcpUrl: 'https://mcp.example.com/api/v1/mcp', mcpApiKey: 'mcp-secret' });
   let modelCalls = 0;

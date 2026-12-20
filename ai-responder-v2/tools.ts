@@ -37,11 +37,17 @@ export const KUPAPAY_TOOLS: ToolDefinition[] = [
     function: {
       name: 'list_payment_methods',
       description:
-        'Fetch the payment methods KupaPay supports. Present only the returned methods to the customer, using their exact alias or name. The list is not direction-specific.',
+        'Fetch the payment methods KupaPay supports for the chosen transfer direction. Pass the sending currency for that direction. Present only the returned methods to the customer, using their exact alias or name. Do not promise a method works for this transfer until the Core API confirms it.',
       parameters: {
         type: 'object',
         additionalProperties: false,
-        properties: {},
+        properties: {
+          currency: {
+            type: 'string',
+            enum: ['GHS', 'XOF'],
+            description: 'Optional sending-currency filter for the chosen transfer direction: GHS for GHS_XOF, XOF for XOF_GHS.',
+          },
+        },
       },
     },
   },
@@ -247,7 +253,11 @@ export async function executeToolCall(call: ToolCall, ctx: ToolExecutorContext):
   }
 
   if (name === 'list_payment_methods') {
-    return callMcpTool(ctx.fetch, ctx.mcp, name, {});
+    const currency = asString(args.currency).toUpperCase();
+    if (currency && currency !== 'GHS' && currency !== 'XOF') {
+      throw new Error('unsupported currency; use GHS or XOF');
+    }
+    return callMcpTool(ctx.fetch, ctx.mcp, name, currency ? { currency } : {});
   }
 
   if (name === 'create_quote') {
