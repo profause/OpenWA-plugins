@@ -627,17 +627,17 @@ test('lists payment methods through MCP', async () => {
   assert.equal(h.replies[0].text, 'Choose a method.');
 });
 
-test('lists payment methods filtered by currency through MCP', async () => {
+test('lists payment methods filtered by destination currency and direction through MCP', async () => {
   const h = await enable({ ...BASE, mcpUrl: 'https://mcp.example.com/api/v1/mcp', mcpApiKey: 'mcp-secret' });
   let modelCalls = 0;
   h.state.respond = async url => {
     if (url.endsWith('/chat/completions')) {
       modelCalls++;
       return modelCalls === 1
-        ? toolCallBody('call_m', 'list_payment_methods', { currency: 'GHS' })
+        ? toolCallBody('call_m', 'list_payment_methods', { currency: 'XOF', direction: 'GHS_XOF' })
         : okBody('Choose a method.');
     }
-    return mcpBody([{ id: 'mtn', alias: 'MTN', name: 'MTN Mobile Money' }]);
+    return mcpBody([{ id: 'wave', alias: 'wave', name: 'Wave' }]);
   };
 
   await h.fire(msg());
@@ -645,7 +645,7 @@ test('lists payment methods filtered by currency through MCP', async () => {
   assert.ok(mcpFetch);
   const rpc = JSON.parse(mcpFetch!.init?.body as string);
   assert.equal(rpc.params.name, 'list_payment_methods');
-  assert.deepEqual(rpc.params.arguments, { currency: 'GHS' });
+  assert.deepEqual(rpc.params.arguments, { currency: 'XOF', direction: 'GHS_XOF' });
 });
 
 test('create_transfer injects the trusted sender id and requires explicit confirmation', async () => {

@@ -18,7 +18,7 @@ The version here always matches `manifest.json`'s `version`.
 
 ### Changed
 
-- `list_payment_methods` accepts an optional `currency` (`GHS`/`XOF`) filter so the model can request methods for the transfer's sending currency.
+- `list_payment_methods` accepts optional `currency` (`GHS`/`XOF`, the destination/receive currency) and `direction` (`GHS_XOF`/`XOF_GHS`) filters so the model can request methods for the chosen transfer.
 - Documented that the MCP server must run in stateless Streamable HTTP mode, which the plugin's single-POST `tools/call` client requires.
 
 ## [0.2.0] - 2026-12-05

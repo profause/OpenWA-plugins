@@ -37,7 +37,7 @@ export const KUPAPAY_TOOLS: ToolDefinition[] = [
     function: {
       name: 'list_payment_methods',
       description:
-        'Fetch the payment methods KupaPay supports for the chosen transfer direction. Pass the sending currency for that direction. Present only the returned methods to the customer, using their exact alias or name. Do not promise a method works for this transfer until the Core API confirms it.',
+        'Fetch the payment methods KupaPay supports. Optionally filter by currency as the destination/receive currency of the transfer, and/or by direction. Present only the returned methods to the customer, using their exact alias or name. Do not promise a method works for this transfer until the Core API confirms it.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -45,7 +45,12 @@ export const KUPAPAY_TOOLS: ToolDefinition[] = [
           currency: {
             type: 'string',
             enum: ['GHS', 'XOF'],
-            description: 'Optional sending-currency filter for the chosen transfer direction: GHS for GHS_XOF, XOF for XOF_GHS.',
+            description: 'Optional destination/receive currency: XOF for GHS_XOF (Ghana to Côte d\'Ivoire), GHS for XOF_GHS (Côte d\'Ivoire to Ghana).',
+          },
+          direction: {
+            type: 'string',
+            enum: ['GHS_XOF', 'XOF_GHS'],
+            description: 'Optional transfer-direction filter: GHS_XOF for Ghana to Côte d\'Ivoire; XOF_GHS for Côte d\'Ivoire to Ghana.',
           },
         },
       },
@@ -257,7 +262,14 @@ export async function executeToolCall(call: ToolCall, ctx: ToolExecutorContext):
     if (currency && currency !== 'GHS' && currency !== 'XOF') {
       throw new Error('unsupported currency; use GHS or XOF');
     }
-    return callMcpTool(ctx.fetch, ctx.mcp, name, currency ? { currency } : {});
+    const direction = asString(args.direction).toUpperCase();
+    if (direction && direction !== 'GHS_XOF' && direction !== 'XOF_GHS') {
+      throw new Error('unsupported direction; use GHS_XOF or XOF_GHS');
+    }
+    const payload: Record<string, unknown> = {};
+    if (currency) payload.currency = currency;
+    if (direction) payload.direction = direction;
+    return callMcpTool(ctx.fetch, ctx.mcp, name, payload);
   }
 
   if (name === 'create_quote') {
